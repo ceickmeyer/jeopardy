@@ -22,6 +22,28 @@
 		play('/sounds/jeopardy-board-fill-sound.mp3');
 	});
 
+	// --- Category headers: shrink the text until it fits the fixed-size card ---
+	const MIN_HEADER_PX = 8;
+
+	function fitText(node: HTMLElement) {
+		function fit() {
+			node.style.fontSize = '';
+			let size = parseFloat(getComputedStyle(node).fontSize);
+			while (
+				size > MIN_HEADER_PX &&
+				(node.scrollHeight > node.clientHeight || node.scrollWidth > node.clientWidth)
+			) {
+				size -= 1;
+				node.style.fontSize = `${size}px`;
+			}
+		}
+
+		const observer = new ResizeObserver(fit);
+		observer.observe(node);
+		document.fonts.ready.then(fit);
+		return { destroy: () => observer.disconnect() };
+	}
+
 	// --- Daily Doubles ---
 	function generateDailyDoubles(b: JeopardyBoard, vals: number[]): Set<string> {
 		const N = vals.length;
@@ -79,9 +101,12 @@
 	type Verdict = 'right' | 'wrong';
 	let verdicts = $state<Record<string, Verdict>>({});
 
+	// Daily Double wagers, kept per tile like verdicts
+	let wagers = $state<Record<string, number>>({});
+
 	const score = $derived(
 		Object.entries(verdicts).reduce((total, [key, result]) => {
-			const value = Number(key.split('-')[1]);
+			const value = wagers[key] ?? Number(key.split('-')[1]);
 			if (result === 'right') return total + value;
 			if (result === 'wrong') return total - value;
 			return total;
@@ -94,6 +119,13 @@
 	let modalStage = $state<'daily_double' | 'question' | 'answer'>('question');
 
 	const HOLD_MS = 500;
+
+	// Wager slider moves in steps of the board's common denomination (e.g. $100)
+	const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+	const wagerStep = $derived(values.reduce(gcd, 0) || 1);
+	const maxWager = $derived(Math.max(score, values[values.length - 1] ?? 0));
+	let wager = $state(0);
+	const isDailyDouble = $derived(dailyDoubleKeys.has(activeCellKey));
 
 	function openCell(catIdx: number, value: number) {
 		const key = `${catIdx}-${value}`;
@@ -109,6 +141,7 @@
 		pressStartedOnOverlay = false;
 
 		if (dailyDoubleKeys.has(key)) {
+			wager = wagers[key] ?? question.value;
 			modalStage = 'daily_double';
 			play('/sounds/jeopardy-daily-double-sound-effect-from-youtube_76mCCAq.mp3');
 		} else {
@@ -153,7 +186,10 @@
 
 	function closeQuestion(verdict?: Verdict) {
 		cellStates[activeCellKey] = 'done';
-		if (verdict) verdicts[activeCellKey] = verdict;
+		if (verdict) {
+			verdicts[activeCellKey] = verdict;
+			if (isDailyDouble) wagers[activeCellKey] = wager;
+		}
 		activeQuestion = null;
 		activeCellKey = '';
 	}
@@ -197,10 +233,10 @@
 <div
 	class="board"
 	style:grid-template-columns="repeat({board.categories.length}, 1fr)"
-	style:grid-template-rows="repeat({values.length + 1}, 1fr)"
+	style:grid-template-rows="repeat({values.length + 1}, minmax(0, 1fr))"
 >
 	{#each board.categories as cat}
-		<div class="cat-header">
+		<div class="cat-header" use:fitText>
 			<span>{cat.name}</span>
 		</div>
 	{/each}
@@ -268,6 +304,7 @@
 	>
 		{#if modalStage === 'daily_double'}
 			<div class="modal dd-modal">
+				<p class="dd-category">{activeCatName}</p>
 				<p class="dd-line">Daily</p>
 				<p class="dd-line dd-line-big">Double!</p>
 				<p class="modal-hint">click to see the clue</p>
@@ -275,7 +312,9 @@
 		{:else}
 			<div class="modal" class:showing-answer={modalStage === 'answer'}>
 				<p class="modal-category">{activeCatName}</p>
-				<p class="modal-value">${activeQuestion.value}</p>
+				<p class="modal-value">
+					{#if isDailyDouble}Wager ${wager.toLocaleString()}{:else}${activeQuestion.value}{/if}
+				</p>
 
 				{#if modalStage === 'question'}
 					<p class="modal-clue">{@html renderMath(activeQuestion.question)}</p>
@@ -289,6 +328,13 @@
 			</div>
 		{/if}
 	</button>
+
+	{#if modalStage === 'daily_double'}
+		<label class="wager">
+			<span class="wager-amount">Wager ${wager.toLocaleString()}</span>
+			<input type="range" min="0" max={maxWager} step={wagerStep} bind:value={wager} />
+		</label>
+	{/if}
 
 	{#if modalStage === 'answer'}
 		<div class="judge">
@@ -335,8 +381,8 @@
 		text-transform: uppercase;
 		color: white;
 		letter-spacing: 1px;
-		word-break: break-word;
-		hyphens: auto;
+		line-height: 1.1;
+		overflow: hidden;
 		border: 2px solid #1a1aa0;
 	}
 
@@ -600,6 +646,44 @@
 		gap: 0;
 	}
 
+	.dd-category {
+		font-family: var(--font-board);
+		font-size: clamp(1rem, min(3vw, 5vh), 2.5rem);
+		color: white;
+		text-transform: uppercase;
+		letter-spacing: 4px;
+		text-shadow: 2px 2px 0 #000;
+		margin-bottom: 1.5rem;
+	}
+
+	.wager {
+		position: fixed;
+		bottom: max(1.25rem, env(safe-area-inset-bottom));
+		left: 50%;
+		transform: translateX(-50%);
+		width: min(420px, 80vw);
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.4rem;
+		z-index: 101;
+	}
+
+	.wager-amount {
+		font-family: var(--font-board);
+		font-size: 1.1rem;
+		font-weight: 700;
+		color: var(--gold);
+		letter-spacing: 2px;
+		text-shadow: 2px 2px 0 #000;
+	}
+
+	.wager input {
+		width: 100%;
+		accent-color: var(--gold);
+		cursor: pointer;
+	}
+
 	.dd-line {
 		font-family: var(--font-clue);
 		color: var(--gold);
@@ -613,7 +697,7 @@
 		letter-spacing: 2px;
 	}
 
-	.dd-line:first-child {
+	.dd-line:nth-child(2) {
 		font-size: clamp(3rem, min(12vw, 18vh), 14rem);
 	}
 
