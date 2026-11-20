@@ -123,7 +123,15 @@
 	// Wager slider moves in steps of the board's common denomination (e.g. $100)
 	const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 	const wagerStep = $derived(values.reduce(gcd, 0) || 1);
-	const maxWager = $derived(Math.max(score, values[values.length - 1] ?? 0));
+	// Can always wager at least $1,000, even with zero or negative points
+	const MIN_MAX_WAGER = 1000;
+	const maxWager = $derived(Math.max(score, MIN_MAX_WAGER));
+
+	function nudgeWager(direction: 1 | -1) {
+		wager = Math.min(maxWager, Math.max(0, wager + direction * wagerStep));
+	}
+
+	const formatMoney = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString()}`;
 	let wager = $state(0);
 	const isDailyDouble = $derived(dailyDoubleKeys.has(activeCellKey));
 
@@ -141,7 +149,7 @@
 		pressStartedOnOverlay = false;
 
 		if (dailyDoubleKeys.has(key)) {
-			wager = wagers[key] ?? question.value;
+			wager = Math.min(wagers[key] ?? question.value, maxWager);
 			modalStage = 'daily_double';
 			play('/sounds/jeopardy-daily-double-sound-effect-from-youtube_76mCCAq.mp3');
 		} else {
@@ -227,7 +235,7 @@
 <svelte:window onkeydown={handleKeydown} onkeyup={handleKeyup} />
 
 <div class="score" class:negative={score < 0}>
-	{score < 0 ? '-' : ''}${Math.abs(score).toLocaleString()}
+	{formatMoney(score)}
 </div>
 
 <div
@@ -330,20 +338,34 @@
 	</button>
 
 	{#if modalStage === 'daily_double'}
-		<label class="wager">
-			<span class="wager-amount">Wager ${wager.toLocaleString()}</span>
-			<input type="range" min="0" max={maxWager} step={wagerStep} bind:value={wager} />
-		</label>
+		<div class="wager">
+			<p class="wager-total" class:negative={score < 0}>
+				Current total <strong>{formatMoney(score)}</strong>
+			</p>
+			<p class="wager-amount">Wager ${wager.toLocaleString()}</p>
+			<div class="wager-controls">
+				<button class="wager-nudge" aria-label="Lower wager" onclick={() => nudgeWager(-1)}
+					>−</button
+				>
+				<input
+					type="range"
+					aria-label="Wager"
+					min="0"
+					max={maxWager}
+					step={wagerStep}
+					bind:value={wager}
+				/>
+				<button class="wager-nudge" aria-label="Raise wager" onclick={() => nudgeWager(1)}
+					>+</button
+				>
+			</div>
+		</div>
 	{/if}
 
 	{#if modalStage === 'answer'}
 		<div class="judge">
-			<button class="judge-btn right" aria-label="Correct" onclick={() => closeQuestion('right')}
-				>✓</button
-			>
-			<button class="judge-btn wrong" aria-label="Incorrect" onclick={() => closeQuestion('wrong')}
-				>✗</button
-			>
+			<button class="judge-btn right" onclick={() => closeQuestion('right')}>✓ Correct</button>
+			<button class="judge-btn wrong" onclick={() => closeQuestion('wrong')}>✗ Wrong</button>
 		</div>
 	{/if}
 {/if}
@@ -400,9 +422,10 @@
 
 	.eliminate {
 		position: absolute;
-		top: 2px;
-		right: 4px;
-		padding: 0 2px;
+		top: 0;
+		right: 0;
+		/* Generous touch target around a tiny glyph */
+		padding: 6px 8px 12px 14px;
 		background: none;
 		border: none;
 		font-size: 0.8rem;
@@ -463,14 +486,14 @@
 		z-index: 100;
 		cursor: pointer;
 		padding: 2rem;
-		/* Room for the right/wrong buttons */
-		padding-bottom: 5rem;
+		/* Room for the right/wrong buttons and wager controls */
+		padding-bottom: 12rem;
 	}
 
 	.modal {
 		text-align: center;
 		max-width: 1100px;
-		max-height: calc(100vh - 7rem);
+		max-height: calc(100vh - 14rem);
 		width: 100%;
 		overflow: hidden;
 		pointer-events: none;
@@ -585,31 +608,36 @@
 		}
 	}
 
-	/* Right / wrong buttons */
+	/* Right / wrong buttons — big, and lifted clear of the iPad home-swipe area */
 	.judge {
 		position: fixed;
-		bottom: max(1.25rem, env(safe-area-inset-bottom));
+		bottom: calc(env(safe-area-inset-bottom) + 3rem);
 		left: 50%;
 		transform: translateX(-50%);
 		display: flex;
-		gap: 1rem;
+		gap: 2rem;
 		z-index: 101;
 	}
 
 	.judge-btn {
-		width: 2.75rem;
-		height: 2.75rem;
-		border-radius: 50%;
-		border: none;
-		font-size: 1.25rem;
+		min-width: 11rem;
+		height: 5rem;
+		padding: 0 1.5rem;
+		border-radius: 2.5rem;
+		border: 3px solid rgba(0, 0, 0, 0.35);
+		font-family: var(--font-board);
+		font-size: 1.6rem;
 		font-weight: 700;
+		letter-spacing: 1px;
 		color: white;
 		cursor: pointer;
-		opacity: 0.7;
+		touch-action: manipulation;
+		box-shadow: 0 4px 0 rgba(0, 0, 0, 0.4);
 	}
 
-	.judge-btn:hover {
-		opacity: 1;
+	.judge-btn:active {
+		transform: translateY(2px);
+		box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
 	}
 
 	.judge-btn.right {
@@ -656,32 +684,108 @@
 		margin-bottom: 1.5rem;
 	}
 
+	/* Wager controls — lifted clear of the iPad home-swipe area */
 	.wager {
 		position: fixed;
-		bottom: max(1.25rem, env(safe-area-inset-bottom));
+		bottom: calc(env(safe-area-inset-bottom) + 2.5rem);
 		left: 50%;
 		transform: translateX(-50%);
-		width: min(420px, 80vw);
+		width: min(640px, 90vw);
 		display: flex;
 		flex-direction: column;
 		align-items: center;
-		gap: 0.4rem;
+		gap: 0.5rem;
 		z-index: 101;
+		-webkit-user-select: none;
+		user-select: none;
+	}
+
+	.wager-total {
+		font-family: var(--font-board);
+		font-size: 1.1rem;
+		color: rgba(255, 255, 255, 0.85);
+		letter-spacing: 2px;
+		text-transform: uppercase;
+	}
+
+	.wager-total strong {
+		color: var(--gold);
+	}
+
+	.wager-total.negative strong {
+		color: #ff6b6b;
 	}
 
 	.wager-amount {
 		font-family: var(--font-board);
-		font-size: 1.1rem;
+		font-size: 2rem;
 		font-weight: 700;
 		color: var(--gold);
 		letter-spacing: 2px;
 		text-shadow: 2px 2px 0 #000;
 	}
 
-	.wager input {
+	.wager-controls {
 		width: 100%;
-		accent-color: var(--gold);
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+	}
+
+	.wager-nudge {
+		flex-shrink: 0;
+		width: 4rem;
+		height: 4rem;
+		border-radius: 50%;
+		border: 3px solid rgba(0, 0, 0, 0.35);
+		background: var(--gold);
+		color: #000;
+		font-size: 2rem;
+		font-weight: 700;
+		line-height: 1;
 		cursor: pointer;
+		touch-action: manipulation;
+	}
+
+	.wager input {
+		flex: 1;
+		height: 4rem;
+		margin: 0;
+		background: transparent;
+		-webkit-appearance: none;
+		appearance: none;
+		cursor: pointer;
+		touch-action: none;
+	}
+
+	.wager input::-webkit-slider-runnable-track {
+		height: 14px;
+		border-radius: 7px;
+		background: rgba(255, 255, 255, 0.3);
+	}
+
+	.wager input::-moz-range-track {
+		height: 14px;
+		border-radius: 7px;
+		background: rgba(255, 255, 255, 0.3);
+	}
+
+	.wager input::-webkit-slider-thumb {
+		-webkit-appearance: none;
+		width: 3rem;
+		height: 3rem;
+		margin-top: calc(7px - 1.5rem);
+		border-radius: 50%;
+		border: 3px solid #000;
+		background: var(--gold);
+	}
+
+	.wager input::-moz-range-thumb {
+		width: 3rem;
+		height: 3rem;
+		border-radius: 50%;
+		border: 3px solid #000;
+		background: var(--gold);
 	}
 
 	.dd-line {
