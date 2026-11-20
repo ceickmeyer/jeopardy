@@ -127,10 +127,6 @@
 	const MIN_MAX_WAGER = 1000;
 	const maxWager = $derived(Math.max(score, MIN_MAX_WAGER));
 
-	function nudgeWager(direction: 1 | -1) {
-		wager = Math.min(maxWager, Math.max(0, wager + direction * wagerStep));
-	}
-
 	const formatMoney = (n: number) => `${n < 0 ? '-' : ''}$${Math.abs(n).toLocaleString()}`;
 	let wager = $state(0);
 	const isDailyDouble = $derived(dailyDoubleKeys.has(activeCellKey));
@@ -209,7 +205,8 @@
 		} else if (modalStage === 'question') {
 			modalStage = 'answer';
 		} else {
-			closeQuestion();
+			// Tapping past the answer counts as correct; use ✗ Wrong or Escape otherwise
+			closeQuestion('right');
 		}
 	}
 
@@ -308,7 +305,7 @@
 			? 'See the clue'
 			: modalStage === 'question'
 				? 'Reveal answer'
-				: 'Close'}
+				: 'Mark correct'}
 	>
 		{#if modalStage === 'daily_double'}
 			<div class="modal dd-modal">
@@ -331,7 +328,7 @@
 					<p class="modal-clue">{@html renderMath(activeQuestion.question)}</p>
 					<hr class="divider" />
 					<p class="modal-answer">{@html renderMath(activeQuestion.answer)}</p>
-					<p class="modal-hint">click to close</p>
+					<p class="modal-hint">tap to award</p>
 				{/if}
 			</div>
 		{/if}
@@ -344,9 +341,6 @@
 			</p>
 			<p class="wager-amount">Wager ${wager.toLocaleString()}</p>
 			<div class="wager-controls">
-				<button class="wager-nudge" aria-label="Lower wager" onclick={() => nudgeWager(-1)}
-					>−</button
-				>
 				<input
 					type="range"
 					aria-label="Wager"
@@ -355,9 +349,6 @@
 					step={wagerStep}
 					bind:value={wager}
 				/>
-				<button class="wager-nudge" aria-label="Raise wager" onclick={() => nudgeWager(1)}
-					>+</button
-				>
 			</div>
 		</div>
 	{/if}
@@ -730,21 +721,6 @@
 		display: flex;
 		align-items: center;
 		gap: 1rem;
-	}
-
-	.wager-nudge {
-		flex-shrink: 0;
-		width: 4rem;
-		height: 4rem;
-		border-radius: 50%;
-		border: 3px solid rgba(0, 0, 0, 0.35);
-		background: var(--gold);
-		color: #000;
-		font-size: 2rem;
-		font-weight: 700;
-		line-height: 1;
-		cursor: pointer;
-		touch-action: manipulation;
 	}
 
 	.wager input {
