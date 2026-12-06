@@ -2,6 +2,7 @@
 	import type { PageData } from './$types';
 	import type { JeopardyBoard, JeopardyQuestion } from '$lib/types';
 	import { renderMath } from '$lib/math';
+	import Ink from '$lib/Ink.svelte';
 	import 'katex/dist/katex.min.css';
 
 	let { data }: { data: PageData } = $props();
@@ -298,6 +299,7 @@
 {#if activeQuestion}
 	<button
 		class="overlay"
+		data-inkable
 		onclick={handleOverlayClick}
 		onpointerdown={() => (pressStartedOnOverlay = true)}
 		oncontextmenu={(e) => e.preventDefault()}
@@ -361,6 +363,8 @@
 	{/if}
 {/if}
 
+<Ink screen={activeCellKey || 'board'} />
+
 <style>
 	.board {
 		display: grid;
@@ -373,12 +377,14 @@
 		padding-top: max(5px, env(safe-area-inset-top));
 	}
 
-	/* Stop iPad long-press from selecting text or popping a callout during holds */
+	/* Stop iPad long-press from selecting text or popping a callout during holds,
+	   and keep Pencil strokes from panning or zooming the page */
 	.board,
 	.overlay {
 		-webkit-user-select: none;
 		user-select: none;
 		-webkit-touch-callout: none;
+		touch-action: none;
 	}
 
 	.cat-header {
